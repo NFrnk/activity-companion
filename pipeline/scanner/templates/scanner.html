@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kartenscanner</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='scanner.css') }}">
+</head>
+<body>
+  <header>
+    <h1>Kartenscanner</h1>
+    <label>Punkte
+      <select id="points">
+        <option>3</option><option>4</option><option>5</option>
+      </select>
+    </label>
+    <select id="camera" aria-label="Kamera"></select>
+    <span id="resolution"></span>
+    <span class="count"><strong id="confirmed">{{ confirmed }}</strong> Karten gespeichert</span>
+  </header>
+  <main>
+    <section id="camera-view" class="stage">
+      <video id="preview" autoplay playsinline muted></video>
+      <p class="hint">Karte beliebig ausgerichtet ins Bild legen – <kbd>Leertaste</kbd> nimmt auf.</p>
+    </section>
+
+    <form id="review" hidden>
+      <img id="card-image" alt="Erkannte Karte">
+      <fieldset>
+        <legend>Scan <span id="scan-id"></span></legend>
+        <label>Kartennummer <input id="number" type="number" min="1" inputmode="numeric"></label>
+        <p id="duplicate" class="warning" hidden></p>
+        <ol id="terms">
+          {% for mode in modes %}
+          <li><span class="mode mode-{{ mode }}">{{ mode }}</span>
+            <input name="term" required autocomplete="off" spellcheck="true" lang="de"></li>
+          {% endfor %}
+        </ol>
+        <div class="actions">
+          <button type="submit">Speichern <kbd>Enter</kbd></button>
+          <button type="button" id="retake">Neu aufnehmen <kbd>Alt+R</kbd></button>
+          <button type="button" id="discard">Verwerfen <kbd>Esc</kbd></button>
+        </div>
+      </fieldset>
+    </form>
+  </main>
+  <p id="status" role="status"></p>
+  <script src="{{ url_for('static', path='scanner.js') }}"></script>
+</body>
+</html>

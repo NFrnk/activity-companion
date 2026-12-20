@@ -37,12 +37,14 @@ The physical board stays on the table; the app draws terms, runs the timer and l
     pytesseract + tesseract with `deu` data
 - Flake outputs:
   - `devShells.default` – app deps + dev tools; `nix develop` (direnv `use flake` optional).
-    Pipeline deps are added when the pipeline work starts (roadmap step 2), not before.
+    Pipeline deps are added as each pipeline step needs them (OCR in step 1, ML in step 2).
   - `packages.app` – the app built with `buildPythonApplication`
   - `packages.dockerImage` – `dockerTools.streamLayeredImage` with only `packages.app`; non-root user,
     `/data` volume for the SQLite db, port 8000
   - `apps.default` – run the dev server (uvicorn with reload)
-  - `checks` – ruff + pytest, so `nix flake check` is the CI gate
+  - `apps.scan` – the card scanner (local web page, webcam via the browser); photos go to `data/scans/`
+  - `checks` – ruff + pytest (`tests/app` in the app build, `tests/pipeline` with pipeline deps),
+    so `nix flake check` is the CI gate
 - Build & load the image: `nix build .#dockerImage && ./result | docker load` (or `podman load`)
 - The pipeline is not part of the image. It runs from the dev shell (or a separate `packages.pipeline`)
   and writes results (approved terms, ratings, model artifacts) into the database / `data/`.
@@ -83,19 +85,37 @@ tests/
 - Initial rating comes from the classifier's difficulty estimate (or original points).
 - Later: offline IRT fit (team ability vs. term difficulty) from the raw play log.
 
+## Card scanning (pipeline/scanner)
+- Every card front has six terms; the mode is fixed by row (top to bottom: zeichnen, erklären, pantomime,
+  zeichnen, erklären, pantomime). Red-printed terms ("alle spielen") are ignored.
+- Points are on the back only; cards are sorted into 3/4/5 piles and the points are set per pile in the
+  scanner, so backs are not scanned.
+- A small number below the first row's icon is the card id; it is believed to be unique – duplicates are
+  flagged in the review, not rejected.
+- Recognition: red border → warp to portrait → orientation (icon side, OCR fallback) → six white boxes →
+  Tesseract per box. Cards may lie in any orientation. Every card is reviewed by the owner.
+- Storage: files in `data/scans/` (`NNNN.jpg` photo, `.card.jpg`, `.ocr.json`, `NNNN.json` = confirmed card).
+- `python -m pipeline.scanner.evaluate` re-runs recognition on all confirmed scans and reports differences;
+  run it after every recognition change.
+- Recognition tests use private photos in `data/test-cards/` (`<name>.jpg` + `<name>.json`) and are
+  skipped when absent.
+
 ## Playability pipeline
 - Candidates: German frequency lists (`wordfreq`, Leipzig corpora), Wiktionary/OpenThesaurus nouns, LLM generation, user submissions.
 - Features: embedding, Zipf frequency, length, compound, POS.
 - Labels: original terms = positives; random frequency-list words + manual rejects = negatives.
+- Option to compare: Jev (TypeSafe AI, proprietary zero-shot classification API). Never send original terms to it.
 - Model: logistic regression / gradient boosting first. Extra heads: mode suitability, initial difficulty.
 - **Active learning** review page: show most uncertain candidates, owner accepts/rejects, retrain.
 - Clustering only for near-duplicate detection and topic diversity in draws.
 
 ## Roadmap
-0. **Nix skeleton** – flake with dev shell, empty FastAPI app, checks, Docker image that serves a hello page. ← start here
-1. **MVP** – playable turn flow, ~300 hand-curated new terms (seed file), play logging.
-2. **Card import** – OCR + parser + review page; originals stored as training data only.
-3. **Candidate pipeline** – sources, embeddings, classifier, active-learning review page.
+0. **Nix skeleton** – flake with dev shell, empty FastAPI app, checks, Docker image that serves a hello page. ✓
+1. **Card scanning** – interactive webcam scanner (fronts only, points per pile), OCR, review/correct each
+   card; originals stored as training data only. ← current
+2. **Candidate pipeline** – Wiktionary and other sources, embeddings, classifier, active-learning review page.
+   Goal: a large pool of approved new terms before any gameplay work.
+3. **MVP** – playable turn flow from approved new terms, play logging.
 4. **Ratings** – Glicko-2 updates, feedback buttons, level mapping with hysteresis.
 5. **House rules & polish** – rule sets, teams, stats, PWA polish.
 

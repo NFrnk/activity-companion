@@ -20,26 +20,65 @@
           jinja2
           uvicorn
         ];
+      # Offline pipeline (scanner, later OCR and ML); never part of the app image.
+      pipelineDeps =
+        ps:
+        appDeps ps
+        ++ (with ps; [
+          numpy
+          opencv4
+          # Its own test suite expects more languages (fra, osd) than we ship.
+          ((pytesseract.override { inherit tesseract; }).overridePythonAttrs { doCheck = false; })
+          python-multipart
+        ]);
+      # Only the languages we need (the default ships all of them, ~1 GiB); tesseract needs eng.
+      tesseract = pkgs.tesseract.override {
+        enableLanguages = [
+          "deu"
+          "eng"
+        ];
+      };
       testDeps =
         ps: with ps; [
           httpx2 # required by fastapi.testclient
           pytest
         ];
 
+      appSrc = lib.fileset.toSource {
+        root = ./.;
+        fileset = lib.fileset.unions [
+          ./pyproject.toml
+          ./app
+          ./tests/app
+        ];
+      };
       src = lib.fileset.toSource {
         root = ./.;
         fileset = lib.fileset.unions [
           ./pyproject.toml
           ./app
+          ./pipeline
           ./tests
         ];
       };
+      pipelinePython = python.withPackages (ps: pipelineDeps ps ++ testDeps ps);
+
+      # Runs a uvicorn app from the repo root (source tree, auto-reload).
+      devServer =
+        name: pythonEnv: module:
+        lib.getExe (
+          pkgs.writeShellApplication {
+            inherit name;
+            runtimeInputs = [ pythonEnv ];
+            text = ''exec uvicorn ${module} --reload --port ${toString port} "$@"'';
+          }
+        );
 
       app = python.pkgs.buildPythonApplication {
         pname = project.name;
         inherit (project) version;
         pyproject = true;
-        inherit src;
+        src = appSrc;
         build-system = [ python.pkgs.hatchling ];
         dependencies = appDeps python.pkgs;
         nativeCheckInputs = [ python.pkgs.pytestCheckHook ] ++ testDeps python.pkgs;
@@ -80,21 +119,27 @@
         };
       };
 
-      apps.${system}.default = {
-        type = "app";
-        meta.description = "Run the dev server with auto-reload (from the repo root)";
-        program = lib.getExe (
-          pkgs.writeShellApplication {
-            name = "dev-server";
-            runtimeInputs = [ (python.withPackages appDeps) ];
-            text = ''exec uvicorn app.main:app --reload --port ${toString port} "$@"'';
-          }
-        );
+      apps.${system} = {
+        default = {
+          type = "app";
+          meta.description = "Run the dev server with auto-reload (from the repo root)";
+          program = devServer "dev-server" (python.withPackages appDeps) "app.main:app";
+        };
+        scan = {
+          type = "app";
+          meta.description = "Run the card scanner (from the repo root); scans go to data/scans";
+          program = devServer "scan" pipelinePython "pipeline.scanner.main:app";
+        };
       };
 
       checks.${system} = {
-        # pytest runs in the package build.
+        # pytest for tests/app runs in the package build.
         inherit app;
+        pipeline = pkgs.runCommand "pipeline-tests" { nativeBuildInputs = [ pipelinePython ]; } ''
+          cd ${src}
+          pytest -p no:cacheprovider tests/pipeline
+          touch $out
+        '';
         ruff = pkgs.runCommand "ruff-check" { nativeBuildInputs = [ pkgs.ruff ]; } ''
           cd ${src}
           ruff check --no-cache .
@@ -105,7 +150,7 @@
 
       devShells.${system}.default = pkgs.mkShell {
         packages = [
-          (python.withPackages (ps: appDeps ps ++ testDeps ps))
+          pipelinePython
           pkgs.ruff
         ];
       };
