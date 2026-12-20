@@ -30,6 +30,7 @@
           # Its own test suite expects more languages (fra, osd) than we ship.
           ((pytesseract.override { inherit tesseract; }).overridePythonAttrs { doCheck = false; })
           python-multipart
+          wordfreq
         ]);
       # Only the languages we need (the default ships all of them, ~1 GiB); tesseract needs eng.
       tesseract = pkgs.tesseract.override {

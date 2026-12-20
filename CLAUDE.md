@@ -95,6 +95,10 @@ tests/
 - Recognition: red border → warp to portrait → orientation (icon side, OCR fallback) → six white boxes →
   Tesseract per box. Cards may lie in any orientation. Every card is reviewed by the owner.
 - Storage: files in `data/scans/` (`NNNN.jpg` photo, `.card.jpg`, `.ocr.json`, `NNNN.json` = confirmed card).
+- Post-processing: the scanner's `/check` page lists unedited low-confidence terms, words unknown to
+  wordfreq (compound-aware, `pipeline/scanner/wordcheck.py`), missing and duplicate card numbers. Fixes change
+  only the confirmed text (`NNNN.json`, marked `checked`); photos and OCR results are kept. No silent
+  autocorrection – generic spelling suggestions proved wrong for OCR errors.
 - `python -m pipeline.scanner.evaluate` re-runs recognition on all confirmed scans and reports differences;
   run it after every recognition change.
 - Recognition tests use private photos in `data/test-cards/` (`<name>.jpg` + `<name>.json`) and are

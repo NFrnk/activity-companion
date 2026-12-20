@@ -23,6 +23,7 @@ class CardTerm(BaseModel):
     text: str
     ocr_text: str = ""
     ocr_confidence: float = 0.0
+    checked: bool = False  # looked at again in the post-processing check
 
 
 class CardRecord(BaseModel):
@@ -30,6 +31,7 @@ class CardRecord(BaseModel):
     number: int | None
     points: int = Field(ge=3, le=5)
     terms: list[CardTerm]
+    number_checked: bool = False  # number confirmed in the post-processing check
     scanned_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
@@ -68,6 +70,11 @@ def load_json(scans_dir: Path, scan: int, suffix: str) -> dict | None:
 def load_cards(scans_dir: Path) -> list[CardRecord]:
     records = (load_json(scans_dir, s, ".json") for s in scan_ids(scans_dir))
     return [CardRecord.model_validate(r) for r in records if r is not None]
+
+
+def load_card(scans_dir: Path, scan: int) -> CardRecord | None:
+    data = load_json(scans_dir, scan, ".json")
+    return None if data is None else CardRecord.model_validate(data)
 
 
 def scans_with_number(scans_dir: Path, number: int, exclude: int | None = None) -> list[int]:

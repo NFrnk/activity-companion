@@ -12,13 +12,19 @@ from typing import Annotated
 import cv2
 import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
-from pipeline.scanner import storage
-from pipeline.scanner.recognize import MODES_BY_ROW, CardNotFoundError, recognize
+from pipeline.scanner import quality, storage
+from pipeline.scanner.recognize import (
+    MODES_BY_ROW,
+    CardNotFoundError,
+    find_term_boxes,
+    recognize,
+)
+from pipeline.scanner.wordcheck import WordChecker
 
 HERE = Path(__file__).parent
 MAX_PHOTO_BYTES = 20 * 1024 * 1024
@@ -30,8 +36,16 @@ class Confirmation(BaseModel):
     texts: list[str]
 
 
-def create_app(scans_dir: Path) -> FastAPI:
+class Correction(BaseModel):
+    """Post-processing fix; given fields are saved and marked as checked."""
+
+    number: int | None = Field(default=None, ge=1)
+    terms: dict[int, str] = {}
+
+
+def create_app(scans_dir: Path, checker: WordChecker | None = None) -> FastAPI:
     app = FastAPI(title="Activity Kartenscanner")
+    checker = checker or WordChecker.german()
     templates = Jinja2Templates(directory=HERE / "templates")
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
@@ -112,10 +126,71 @@ def create_app(scans_dir: Path) -> FastAPI:
         storage.discard_scan(scans_dir, scan)
         return {"confirmed": len(storage.load_cards(scans_dir))}
 
+    @app.get("/check", response_class=HTMLResponse)
+    def check(request: Request) -> HTMLResponse:
+        cards = storage.load_cards(scans_dir)
+        return templates.TemplateResponse(
+            request,
+            "check.html",
+            {
+                "cards": len(cards),
+                "terms": quality.term_issues(cards, checker),
+                "numbers": quality.number_issues(cards),
+                "missing": quality.missing_numbers(cards),
+            },
+        )
+
+    @app.get("/scans/{scan}/rows/{row}.jpg")
+    def row_image(scan: int, row: int) -> Response:
+        card = _card_image(scan)
+        boxes = find_term_boxes(card)
+        if not 0 <= row < len(boxes):
+            raise HTTPException(404)
+        x, y, w, h = boxes[row]
+        return _jpeg(card[y : y + h, x : x + w])
+
+    @app.get("/scans/{scan}/number.jpg")
+    def number_image(scan: int) -> Response:
+        card = _card_image(scan)
+        boxes = find_term_boxes(card)
+        x0, y0, _, _ = boxes[0]
+        # The first row with its icon plus the number below it, for context.
+        return _jpeg(card[y0 : boxes[1][1], 0 : x0 + card.shape[1] // 3])
+
+    @app.patch("/scans/{scan}")
+    def correct_scan(scan: int, correction: Correction) -> dict:
+        card = storage.load_card(scans_dir, scan)
+        if card is None:
+            raise HTTPException(404, "scan not confirmed")
+        if "number" in correction.model_fields_set:
+            card.number = correction.number
+            card.number_checked = True
+        for row, text in correction.terms.items():
+            if not 0 <= row < len(card.terms) or not text.strip():
+                raise HTTPException(422, f"invalid term for row {row}")
+            card.terms[row].text = text.strip()
+            card.terms[row].checked = True
+        storage.save_json(scans_dir, scan, ".json", card)
+        return {"duplicates": _duplicates(card.number, scan)}
+
+    def _card_image(scan: int) -> np.ndarray:
+        path = storage.scan_path(scans_dir, scan, ".card.jpg")
+        card = cv2.imread(str(path)) if path.exists() else None
+        if card is None:
+            raise HTTPException(404)
+        return card
+
     def _duplicates(number: int | None, scan: int) -> list[int]:
         return [] if number is None else storage.scans_with_number(scans_dir, number, scan)
 
     return app
+
+
+def _jpeg(image: np.ndarray) -> Response:
+    ok, data = cv2.imencode(".jpg", image)
+    if not ok:
+        raise HTTPException(500, "could not encode image")
+    return Response(data.tobytes(), media_type="image/jpeg")
 
 
 app = create_app(Path(os.environ.get("DATA_DIR", "data")) / "scans")

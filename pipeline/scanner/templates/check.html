@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nachkontrolle</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='scanner.css') }}">
+</head>
+<body class="check">
+  <header>
+    <h1>Nachkontrolle</h1>
+    <a href="/">Zum Scanner</a>
+    <span class="count">{{ cards }} Karten · <strong id="open">{{ numbers|length + terms|length }}</strong> offen</span>
+  </header>
+  <main>
+    <p class="hint"><kbd>Enter</kbd> speichert (geändert oder unverändert) und springt weiter.
+      Fotos und OCR-Ergebnisse bleiben erhalten.</p>
+
+    {% if missing %}
+    <p>Nummern ohne Karte (bis zur höchsten gescannten Nummer): {{ missing|join(", ") }}</p>
+    {% endif %}
+
+    {% if numbers %}
+    <h2>Kartennummern</h2>
+    {% for issue in numbers %}
+    <form class="issue" data-scan="{{ issue.scan }}" data-kind="number">
+      <img src="/scans/{{ issue.scan }}/number.jpg" alt="Nummer auf Scan {{ issue.scan }}" class="number-crop" loading="lazy">
+      <div>
+        <p><a href="/scans/{{ issue.scan }}/card.jpg" target="_blank">Scan {{ issue.scan }}</a> – <span class="warning">{{ issue.reason }}</span></p>
+        <input type="number" min="1" inputmode="numeric" value="{{ issue.number if issue.number is not none else '' }}" aria-label="Kartennummer">
+        <button type="submit">OK</button>
+        <p class="duplicate warning" hidden></p>
+      </div>
+    </form>
+    {% endfor %}
+    {% endif %}
+
+    {% if terms %}
+    <h2>Begriffe</h2>
+    {% for issue in terms %}
+    <form class="issue" data-scan="{{ issue.scan }}" data-row="{{ issue.row }}" data-kind="term">
+      <img src="/scans/{{ issue.scan }}/rows/{{ issue.row }}.jpg" alt="Zeile {{ issue.row + 1 }} von Scan {{ issue.scan }}" class="row-crop" loading="lazy">
+      <div>
+        <p><a href="/scans/{{ issue.scan }}/card.jpg" target="_blank">Scan {{ issue.scan }}</a>, Zeile {{ issue.row + 1 }}
+          <span class="mode mode-{{ issue.mode }}">{{ issue.mode }}</span>
+          {% for reason in issue.reasons %}<span class="warning">{{ reason }}</span> {% endfor %}</p>
+        <input value="{{ issue.text }}" required autocomplete="off" spellcheck="true" lang="de" aria-label="Begriff">
+        <button type="submit">OK</button>
+      </div>
+    </form>
+    {% endfor %}
+    {% endif %}
+
+    {% if not numbers and not terms %}<p>Alles geprüft.</p>{% endif %}
+  </main>
+  <p id="status" role="status"></p>
+  <script src="{{ url_for('static', path='check.js') }}"></script>
+</body>
+</html>

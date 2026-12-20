@@ -23,3 +23,11 @@ fieldset { border: 1px solid #444; border-radius: .5rem; }
 .warning { color: #ffb74a; }
 #status { padding: 0 1rem; }
 #status.error { color: #ff6b6b; }
+body.check main { max-width: 60rem; }
+.issue { display: grid; grid-template-columns: 22rem 1fr; gap: 1rem; align-items: center; padding: .6rem 0; border-bottom: 1px solid #333; }
+.issue img { width: 100%; border-radius: .3rem; }
+.issue .number-crop { width: 10rem; }
+.issue input { font-size: 1.2rem; width: 100%; max-width: 24rem; }
+.issue p { margin: .2rem 0 .4rem; }
+.issue .warning { margin-left: .4rem; }
+a { color: #8ab4ff; }

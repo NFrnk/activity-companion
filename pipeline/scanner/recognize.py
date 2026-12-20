@@ -141,9 +141,7 @@ def ocr_term(card: np.ndarray, box: tuple[int, int, int, int]) -> tuple[str, flo
 
 def read_card_number(card: np.ndarray, boxes: list[tuple[int, int, int, int]]) -> int | None:
     """The small light card number printed below the first row's icon, on the green background."""
-    x0, y0, _, h0 = boxes[0]
-    gap = card[y0 + h0 : boxes[1][1], 0:x0]
-    gray = cv2.cvtColor(gap, cv2.COLOR_BGR2GRAY)
+    gray = cv2.cvtColor(number_region(card, boxes), cv2.COLOR_BGR2GRAY)
     # Top-hat keeps small marks brighter than their surroundings: the digits, not the background.
     tophat = cv2.morphologyEx(gray, cv2.MORPH_TOPHAT, np.ones((15, 15), np.uint8))
     _, marks = cv2.threshold(tophat, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
@@ -158,6 +156,12 @@ def read_card_number(card: np.ndarray, boxes: list[tuple[int, int, int, int]]) -
     )
     number = int("".join(c for c in text if c.isdigit()) or 0)
     return number or None  # cards are numbered from 1; 0 means a misread (e.g. blurry photo)
+
+
+def number_region(card: np.ndarray, boxes: list[tuple[int, int, int, int]]) -> np.ndarray:
+    """Between the first two rows, left of the first box: where the card number is printed."""
+    x0, y0, _, h0 = boxes[0]
+    return card[y0 + h0 : boxes[1][1], 0:x0]
 
 
 def _digit_row(marks: np.ndarray, card_width: int) -> np.ndarray | None:
