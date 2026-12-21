@@ -104,7 +104,13 @@ tests/
 - Recognition tests use private photos in `data/test-cards/` (`<name>.jpg` + `<name>.json`) and are
   skipped when absent.
 
-## Playability pipeline
+## Playability pipeline (pipeline/candidates)
+- Pool: `python -m pipeline.candidates.build` → `data/candidates.sqlite` from the kaikki.org wiktextract dump
+  of de.wiktionary (`data/sources/`): base-form nouns, names (no first/last names) and phrases, without
+  obsolete/rare/regional-only entries. Original terms stay in the pool with `original = 1` (training only).
+- `python -m pipeline.candidates.embed` caches `multilingual-e5-base` embeddings in `data/embeddings/`;
+  `python -m pipeline.candidates.classify --evaluate` cross-validates and writes the `scores` table.
+- GPU (RTX 3060 Ti via WSL): CUDA programs need `LD_LIBRARY_PATH=/run/opengl-driver/lib`.
 - Candidates: German frequency lists (`wordfreq`, Leipzig corpora), Wiktionary/OpenThesaurus nouns, LLM generation, user submissions.
 - Features: embedding, Zipf frequency, length, compound, POS.
 - Labels: original terms = positives; random frequency-list words + manual rejects = negatives.
@@ -116,9 +122,11 @@ tests/
 ## Roadmap
 0. **Nix skeleton** – flake with dev shell, empty FastAPI app, checks, Docker image that serves a hello page. ✓
 1. **Card scanning** – interactive webcam scanner (fronts only, points per pile), OCR, review/correct each
-   card; originals stored as training data only. ← current
+   card; originals stored as training data only. ✓ (439 cards, 2,634 terms)
 2. **Candidate pipeline** – Wiktionary and other sources, embeddings, classifier, active-learning review page.
-   Goal: a large pool of approved new terms before any gameplay work.
+   Goal: a large pool of approved new terms before any gameplay work. ← current
+   The owner labels only ~50–200 candidates; approval beyond that is automatic (threshold from a measured
+   precision estimate), and in-game "unspielbar" feedback removes what slips through.
 3. **MVP** – playable turn flow from approved new terms, play logging.
 4. **Ratings** – Glicko-2 updates, feedback buttons, level mapping with hysteresis.
 5. **House rules & polish** – rule sets, teams, stats, PWA polish.
