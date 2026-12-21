@@ -20,11 +20,13 @@ from pathlib import Path
 import numpy as np
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
-from sklearn.model_selection import KFold
+from sklearn.model_selection import KFold, StratifiedKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from pipeline.candidates.embed import DEFAULT_MODEL, load_embeddings
+from pipeline.candidates.judge import DEFAULT_MODEL as DEFAULT_JUDGE
+from pipeline.candidates.judge import RATINGS
 
 NUMERIC = [
     "zipf",
@@ -105,6 +107,40 @@ def evaluate(x: np.ndarray, y: np.ndarray, folds: int = 5, seed: int = 0) -> dic
     return {"auc": np.mean(aucs), "top5%": np.mean(top5), "top10%": np.mean(top10)}
 
 
+def oof_scores(x: np.ndarray, y: np.ndarray, folds: int = 5, seed: int = 0) -> np.ndarray:
+    """Each row scored by a model that did not see it in training (fair input for stage 2)."""
+    scores = np.zeros(len(y))
+    for train, test in StratifiedKFold(folds, shuffle=True, random_state=seed).split(x, y):
+        scores[test] = make_model().fit(x[train], y[train]).decision_function(x[test])
+    return scores
+
+
+def load_judgements(db_path: Path, judge_model: str) -> dict[str, list[float]]:
+    with sqlite3.connect(db_path) as db:
+        rows = db.execute("SELECT word, ratings FROM judgements WHERE model = ?", (judge_model,))
+        return {
+            w: [r[k] for k in (*RATINGS, "anstoessig")]
+            for w, r in ((w, json.loads(raw)) for w, raw in rows)
+        }
+
+
+def evaluate_rerank(data: Dataset, kind: str, judge_model: str, db_path: Path) -> None:
+    """Does adding LLM ratings to the stage-1 score rank originals better among top candidates?"""
+    judged = load_judgements(db_path, judge_model)
+    stage1 = oof_scores(data.features(kind), data.original)
+    idx = np.array([i for i, w in enumerate(data.words) if w in judged])
+    y = data.original[idx]
+    llm = np.array([judged[data.words[i]] for i in idx], dtype=np.float32)
+    print(f"judged: {y.sum()} originals, {(~y).sum()} candidates")
+    for name, x in (
+        ("stage-1 score", stage1[idx, None]),
+        ("LLM ratings only", llm),
+        ("stage-1 + LLM", np.hstack([stage1[idx, None], llm])),
+    ):
+        metrics = evaluate(x, y)
+        print(f"{name:17}", "  ".join(f"{k} {v:.3f}" for k, v in metrics.items()))
+
+
 def write_scores(db_path: Path, words: list[str], scores: np.ndarray, model_name: str) -> None:
     with sqlite3.connect(db_path) as db:
         db.execute(
@@ -123,11 +159,21 @@ def main() -> None:
     parser.add_argument("--db", type=Path, default=Path("data/candidates.sqlite"))
     parser.add_argument("--model", default=DEFAULT_MODEL, help="embedding model ('' for none)")
     parser.add_argument("--evaluate", action="store_true")
+    parser.add_argument(
+        "--rerank",
+        metavar="JUDGE_MODEL",
+        nargs="?",
+        const=DEFAULT_JUDGE,
+        help="evaluate adding LLM judgements (stage 2) and exit",
+    )
     parser.add_argument("--show", type=int, default=40, help="print the top N new candidates")
     args = parser.parse_args()
     data = load_dataset(args.db, args.model or None)
     y = data.original
     kinds = ["numeric"] + (["embedding", "both"] if data.embeddings is not None else [])
+    if args.rerank:
+        evaluate_rerank(data, kinds[-1], args.rerank, args.db)
+        return
     if args.evaluate:
         for kind in kinds:
             metrics = evaluate(data.features(kind), y)

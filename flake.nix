@@ -151,11 +151,31 @@
         '';
       };
 
-      devShells.${system}.default = pkgs.mkShell {
-        packages = [
-          pipelinePython
-          pkgs.ruff
-        ];
+      devShells.${system} = {
+        default = pkgs.mkShell {
+          packages = [
+            pipelinePython
+            pkgs.ruff
+          ];
+        };
+
+        # Local LLM on the NVIDIA GPU (WSL). CUDA is unfree, so only this shell allows it;
+        # ollama-cuda comes prebuilt from cache.nixos-cuda.org (configured on the host).
+        gpu = pkgs.mkShell {
+          packages = [
+            pipelinePython
+            pkgs.ruff
+            (import nixpkgs {
+              inherit system;
+              config.allowUnfree = true;
+            }).ollama-cuda
+          ];
+          shellHook = ''
+            # The WSL libcuda loads its helper libraries by name from here.
+            export LD_LIBRARY_PATH=/run/opengl-driver/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+            export OLLAMA_MODELS="$PWD/data/models/ollama"
+          '';
+        };
       };
 
       formatter.${system} = pkgs.nixfmt;

@@ -115,6 +115,12 @@ tests/
 - Features: embedding, Zipf frequency, length, compound, POS.
 - Labels: original terms = positives; random frequency-list words + manual rejects = negatives.
 - Option to compare: Jev (TypeSafe AI, proprietary zero-shot classification API). Never send original terms to it.
+- Local LLM judge (`pipeline.candidates.judge`, Ollama in `nix develop .#gpu`, `gemma4:e4b-it-qat`; chosen over
+  qwen3.5 4b/9b for speed at equal quality) rates how known/concrete a term is and its suitability per mode.
+  Measured with `classify --rerank` on the top 5,000: it does **not** improve the top of the ranking
+  (top10% 0.562 → 0.546), so it is not used. Retry only with a clearly better local model.
+- Findings: the printed mode is learnable from embeddings (52 % vs 33 % chance); printed points are not
+  (correlation ≈ 0.05), so initial difficulty comes from play, not from originals or the LLM.
 - Model: logistic regression / gradient boosting first. Extra heads: mode suitability, initial difficulty.
 - **Active learning** review page: show most uncertain candidates, owner accepts/rejects, retrain.
 - Clustering only for near-duplicate detection and topic diversity in draws.
